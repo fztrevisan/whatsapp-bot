@@ -179,6 +179,14 @@ def test_webhook_schedule_and_list(session_factory):
     assert "1. *Team BBQ*" in sent[1][1] and "_added by Ana_" in sent[1][1]  # "_" stripped from name
 
 
+def test_webhook_fast_commands(session_factory):
+    client, sent = _client(session_factory, [{**FULL, "date": "2099-01-01"}])
+    assert _post(client, _msg("!schedule-event BBQ sat 1pm park"), key="a").json()["status"] == "accepted"
+    assert _post(client, _msg("!list-events", id="m2"), key="b").json()["status"] == "accepted"
+    assert sent[0][1].startswith(SAVED_REPLY)
+    assert "1. *Team BBQ*" in sent[1][1]
+
+
 def test_webhook_rejects_bad_signature(session_factory):
     client, sent = _client(session_factory)
     assert _post(client, _msg("list-events"), secret="wrong-secret-000000").status_code == 401

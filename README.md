@@ -4,11 +4,13 @@ A small Python bot that watches **one WhatsApp group** and answers two commands:
 
 | You type in the group | Bot replies |
 | --- | --- |
-| `schedule-event <text>` | An AI model pulls the event's name, date, time, location, prices and extra info out of the text. If it finds a **date and location**, the bot saves the event and replies "Cool, your event has been saved. Type `list-events` to check all existing events.", followed by a summary of what was extracted. If either is missing, nothing is saved and the bot asks for it. |
-| `list-events` | **OK, here are your scheduled events:** then a numbered list sorted by date, with every detail and who added it. |
+| `!schedule-event <text>` (or `schedule-event <text>`) | An AI model pulls the event's name, date, time, location, prices and extra info out of the text. If it finds a **date and location**, the bot saves the event and replies "Cool, your event has been saved. Type `list-events` to check all existing events.", followed by a summary of what was extracted. If either is missing, nothing is saved and the bot asks for it. |
+| `!list-events` (or `list-events`) | **OK, here are your scheduled events:** then a numbered list sorted by date, with every detail and who added it. |
 |  |  |
 
-- **Events** live in an in-memory Python list. Restarting the bot clears them.
+`!`-prefixed commands are the fast path; the plain forms still work for now.
+
+- **Events** live in the database (`events.db` by default). Restarting the bot keeps them.
 - **Messages** are never logged or saved by the bot. Each one is read when it arrives, matched against the commands, and dropped.
 - **AI provider** is plug and play: Claude (API key or your local Claude Code login) or any local Ollama model, such as Qwen. You switch with one variable. See [AI providers](#ai-providers).
 
@@ -46,7 +48,7 @@ A small Python bot that watches **one WhatsApp group** and answers two commands:
 
 **The webhook.** For each new message in the target group, OpenWA calls the bot's webhook. A webhook filter makes sure only that group's messages are sent.
 
-**The bot.** It checks the HMAC signature and runs a cheap regex to see if the message is a command. Normal chat stops there. For `schedule-event`, the text after the keyword goes to the AI provider, which returns structured JSON. The bot validates it and replies through OpenWA's REST API. The AI call runs in the background, after OpenWA has already gotten its `200`, so a slow model never times out the webhook.
+**The bot.** It checks the HMAC signature and runs a cheap regex to see if the message is a command. `!`-prefixed commands take the fast path; the plain forms still work. Normal chat stops there. For `schedule-event`, the text after the keyword goes to the AI provider, which returns structured JSON. The bot validates it and replies through OpenWA's REST API. The AI call runs in the background, after OpenWA has already gotten its `200`, so a slow model never times out the webhook.
 
 ```
 schedule-event <text> ──► regex trigger ──► AI backend (Claude API | Claude CLI | Ollama)
@@ -199,10 +201,10 @@ The bot listens on `0.0.0.0` so the Docker VM can reach it. If you're on an untr
 In the group, from your own phone:
 
 ```
-schedule-event Churrasco do time sábado 13h no Parque Ibirapuera, R$ 40 por pessoa, levar bebida
-schedule-event Board games night next Friday 8pm at Ana's place
+!schedule-event Churrasco do time sábado 13h no Parque Ibirapuera, R$ 40 por pessoa, levar bebida
+!schedule-event Board games night next Friday 8pm at Ana's place
 schedule-event Sprint retro sometime next week
-list-events
+!list-events
 ```
 
 The first two get saved. The third is rejected because it has no date or location. A saved reply looks like:
@@ -217,7 +219,7 @@ _Prices:_ R$ 40 por pessoa
 _Info:_ levar bebida
 ```
 
-The bot replies to each command as a quoted reply. Commands are case-insensitive, and the event text can span several lines. Relative dates like "sábado" or "next Friday" are resolved using `EVENT_TIMEZONE`. `schedule-event` with no text gets a usage hint. Any other message is ignored.
+The bot replies to each command as a quoted reply. Commands are case-insensitive, and the event text can span several lines. Both the `!` form and the plain form work; `!` is the fast path. Relative dates like "sábado" or "next Friday" are resolved using `EVENT_TIMEZONE`. `schedule-event` with no text gets a usage hint. Any other message is ignored.
 
 `GET http://localhost:8000/health` shows whether the bot is up, how many events it holds, and which AI provider and model it's using.
 
@@ -311,7 +313,8 @@ Whatever the model returns, the bot validates it again. A date that isn't a real
 ## Project layout
 
 ```
-bot/commands.py          regex triggers, in-memory event list, WhatsApp formatting
+bot/commands.py          regex triggers, event database access, WhatsApp formatting
+bot/pipeline.py          message stages: fast path, pre-filter, router (Phase 5)
 bot/extraction.py        event JSON Schema, prompt, validation of the model's answer
 bot/ai/                  pluggable AI providers
   base.py                  the interface (extract_json)

@@ -1,7 +1,7 @@
 """Keyword triggers, database access for events, and reply formatting.
 
-The regex only decides *whether* a message is a command. For `schedule-event`, the AI extractor
-(bot/extraction.py) turns the free text into structured details.
+The regex only decides *whether* a message is a command. A leading "!" marks the fast path.
+For `schedule-event`, the AI extractor (bot/extraction.py) turns the free text into structured details.
 
 WhatsApp formatting used in replies:  *bold*  _italic_  `inline code`  "1. " numbered list
 """
@@ -39,27 +39,30 @@ USAGE_REPLY = (
 AI_ERROR_REPLY = "Sorry, I couldn't process that event right now. Please try again in a moment."
 
 # Keyword must start the message; case-insensitive; the text may span several lines.
-_SCHEDULE_RE = re.compile(rf"^\s*{re.escape(SCHEDULE_CMD)}(?:\s+(?P<text>.*))?$", re.IGNORECASE | re.DOTALL)
-_LIST_RE = re.compile(rf"^\s*{re.escape(LIST_CMD)}\s*$", re.IGNORECASE)
+# The optional leading "!" is the fast path. Plain commands stay supported until Phase 6.
+_SCHEDULE_RE = re.compile(rf"^\s*!?{re.escape(SCHEDULE_CMD)}(?:\s+(?P<text>.*))?$", re.IGNORECASE | re.DOTALL)
+_LIST_RE = re.compile(rf"^\s*!?{re.escape(LIST_CMD)}\s*$", re.IGNORECASE)
 
 
 # --- commands -------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class Command:
-    kind: str       # "schedule" | "list"
-    text: str = ""  # free text after schedule-event
+    kind: str            # "schedule" | "list"
+    text: str = ""       # free text after schedule-event
+    fast: bool = False   # True for the "!" form
 
 
 def parse_command(body: str | None) -> Command | None:
     """Cheap regex check, run inline in the webhook. Returns None for normal chat messages."""
-    if not body:
+    if not body or not isinstance(body, str):
         return None
+    fast = body.lstrip().startswith("!")
     if _LIST_RE.match(body):
-        return Command("list")
+        return Command("list", fast=fast)
     m = _SCHEDULE_RE.match(body)
     if m:
-        return Command("schedule", (m.group("text") or "").strip())
+        return Command("schedule", (m.group("text") or "").strip(), fast=fast)
     return None
 
 

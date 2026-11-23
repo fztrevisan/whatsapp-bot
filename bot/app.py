@@ -3,8 +3,8 @@
 Flow per message:
   1. verify HMAC signature, drop duplicates / other chats / own messages / non-text
   2. regex trigger (parse_command): not a command -> done, the message is dropped
-  3. command -> answer OpenWA 200 immediately, then in the background run it (AI extraction for
-     schedule-event) and send the reply through OpenWA
+  3. command -> answer OpenWA 200 immediately, then in the background run handle_message()
+     (fast path -> pre-filter -> router -> handler) and send the reply through OpenWA
 
 Message bodies are only held in memory while being processed. Nothing is logged or written to disk.
 Only the extracted event fields are saved to the database.
@@ -28,12 +28,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .ai import LLMBackend, get_backend
-from .commands import Command, Extractor, execute, parse_command
+from .commands import Extractor, parse_command
 from .config import Settings, env_source
 from .db import session_scope
 from .extraction import extract_event
 from .models import Event
 from .openwa_client import OpenWAClient
+from .pipeline import MessageContext, handle_message
 
 log = logging.getLogger("openwa-bot")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -124,15 +125,20 @@ def create_app(
     app = FastAPI(title="OpenWA keyword bot", docs_url=None, redoc_url=None)
     app.state.session_factory = session_factory
 
-    def _run(cmd: Command, author: str, chat_id: str, quoted_id: str | None) -> None:
+    def _run(text: str, author: str, chat_id: str, quoted_id: str | None) -> None:
         # Runs in a worker thread after OpenWA got its 200, so a slow model never times out the webhook.
         try:
             with session_factory() as session:
-                reply = execute(cmd, author, session, extract, settings.now())
+                reply = handle_message(
+                    text,
+                    MessageContext(author=author, now=settings.now(), session=session, extract=extract),
+                )
+            if reply is None:
+                return
             send(chat_id, reply, quoted_id)  # session is closed before the network call
-            log.info("Handled '%s' command, reply sent to %s", cmd.kind, chat_id)
+            log.info("Replied to message in %s", chat_id)
         except Exception as exc:  # never let a failure crash the worker
-            log.error("Failed to handle '%s' command: %s", cmd.kind, exc)
+            log.error("Failed to handle message: %s", exc)
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -172,11 +178,11 @@ def create_app(
         if data.get("type") not in (None, "text"):
             return {"status": "ignored"}
 
-        cmd = parse_command(data.get("body"))
-        if cmd is None:
+        body = data.get("body")
+        if parse_command(body) is None:
             return {"status": "no-match"}
 
-        background.add_task(_run, cmd, _author(data), chat_id, data.get("id"))
+        background.add_task(_run, body, _author(data), chat_id, data.get("id"))
         return {"status": "accepted"}
 
     return app
