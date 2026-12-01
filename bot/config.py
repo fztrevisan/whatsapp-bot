@@ -52,6 +52,10 @@ class Settings:
     reply_to_self: bool
     timezone: str = ""  # IANA name for resolving "tomorrow" etc.; "" = this machine's timezone
     database_url: str = DEFAULT_DATABASE_URL  # SQLAlchemy URL; swap SQLite for PostgreSQL here
+    router: str = "jev"  # "jev" or "embedding"
+    jev_url: str = "http://127.0.0.1:8017"
+    jev_api_key: str = ""
+    embed_model: str = "nomic-embed-text"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -64,6 +68,10 @@ class Settings:
             reply_to_self=_bool("REPLY_TO_SELF", False),
             timezone=os.getenv("EVENT_TIMEZONE", "").strip(),
             database_url=os.getenv("DATABASE_URL", "").strip() or DEFAULT_DATABASE_URL,
+            router=(os.getenv("ROUTER", "").strip() or "jev").lower(),
+            jev_url=(os.getenv("JEV_URL", "").strip() or "http://127.0.0.1:8017").rstrip("/"),
+            jev_api_key=os.getenv("JEV_API_KEY", "").strip(),
+            embed_model=os.getenv("EMBED_MODEL", "").strip() or "nomic-embed-text",
         )
 
     def now(self) -> datetime:
