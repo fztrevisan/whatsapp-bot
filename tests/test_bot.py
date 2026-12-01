@@ -9,10 +9,19 @@ from sqlalchemy import func, select
 
 from bot.ai import LLMError
 from bot.app import create_app
-from bot.commands import (AI_ERROR_REPLY, SAVED_REPLY, USAGE_REPLY, Command, add_event, execute,
-                          format_event_list, list_events, parse_command)
+from bot.commands import (
+    AI_ERROR_REPLY,
+    SAVED_REPLY,
+    USAGE_REPLY,
+    Command,
+    add_event,
+    execute,
+    format_event_list,
+    list_events,
+    parse_command,
+)
 from bot.config import Settings
-from bot.extraction import EventDetails, extract_event, normalize
+from bot.extraction import extract_event, normalize
 from bot.models import Event
 
 GROUP = "120363000000000000@g.us"
@@ -87,7 +96,7 @@ def test_extract_event_passes_reference_date_and_schema():
 # --- execute ----------------------------------------------------------------------------------------
 
 def test_schedule_saved_with_summary_then_listed(session):
-    reply = execute(Command("schedule", "bbq"), "Ana", session, fake_extractor([FULL]), NOW)
+    reply = execute(Command("schedule", "bbq saturday 1pm"), "Ana", session, fake_extractor([FULL]), NOW)
     assert reply.startswith(SAVED_REPLY)
     assert "*Team BBQ*" in reply and "_Date:_ Sat, Oct 10, 2026 · 13:00" in reply
     assert "_Location:_ Parque Ibirapuera" in reply and "_Prices:_ Entry: R$ 40" in reply
@@ -98,9 +107,9 @@ def test_schedule_saved_with_summary_then_listed(session):
 
 
 def test_missing_fields_not_saved(session):
-    r1 = execute(Command("schedule", "x"), "A", session, fake_extractor([NO_LOC]), NOW)
+    r1 = execute(Command("schedule", "dentist appointment"), "A", session, fake_extractor([NO_LOC]), NOW)
     assert "couldn't find the *location*" in r1 and "*not* saved" in r1
-    r2 = execute(Command("schedule", "x"), "A", session, fake_extractor([NO_BOTH]), NOW)
+    r2 = execute(Command("schedule", "dentist appointment"), "A", session, fake_extractor([NO_BOTH]), NOW)
     assert "*date* and *location*" in r2
     assert _count(session) == 0
 
@@ -111,7 +120,7 @@ def test_usage_and_ai_error(session):
     def boom(text):
         raise LLMError("model down")
 
-    assert execute(Command("schedule", "x"), "A", session, boom, NOW) == AI_ERROR_REPLY
+    assert execute(Command("schedule", "dentist appointment"), "A", session, boom, NOW) == AI_ERROR_REPLY
     assert _count(session) == 0
 
 
@@ -205,8 +214,8 @@ def test_webhook_filters(session_factory):
 
 def test_webhook_dedupes_redelivery(session_factory):
     client, sent = _client(session_factory, [FULL, FULL])
-    assert _post(client, _msg("schedule-event Once"), key="same").json()["status"] == "accepted"
-    assert _post(client, _msg("schedule-event Once"), key="same").json()["status"] == "duplicate"
+    assert _post(client, _msg("schedule-event Once at the park"), key="same").json()["status"] == "accepted"
+    assert _post(client, _msg("schedule-event Once at the park"), key="same").json()["status"] == "duplicate"
     assert len(sent) == 1
     with session_factory() as s:
         assert _count(s) == 1
