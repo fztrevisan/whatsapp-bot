@@ -8,7 +8,7 @@ A small Python bot that watches **one WhatsApp group** and answers two commands:
 | `!list-events` (or `list-events`) | **OK, here are your scheduled events:** then a numbered list sorted by date, with every detail and who added it. |
 |  |  |
 
-`!`-prefixed commands are the fast path; the plain forms still work for now.
+`!`-prefixed commands are the fast path; the plain forms still work for now. `schedule-event` needs at least 10 characters of description, so `!schedule-event we` gets the usage hint instead of calling the model.
 
 - **Events** live in the database (`events.db` by default). Restarting the bot keeps them.
 - **Messages** are never logged or saved by the bot. Each one is read when it arrives, matched against the commands, and dropped.
@@ -23,6 +23,7 @@ A small Python bot that watches **one WhatsApp group** and answers two commands:
 - [5. Link WhatsApp to OpenWA (QR scan)](#5-link-whatsapp-to-openwa-qr-scan)
 - [6. Run the bot and connect the webhook](#6-run-the-bot-and-connect-the-webhook)
 - [7. Try it](#7-try-it)
+- [Intent router (Phase 2)](#intent-router-phase-2)
 - [AI providers](#ai-providers)
 - [Configuration reference](#configuration-reference)
   - [Bot (`.env`)](#bot-env)
@@ -219,9 +220,46 @@ _Prices:_ R$ 40 por pessoa
 _Info:_ levar bebida
 ```
 
-The bot replies to each command as a quoted reply. Commands are case-insensitive, and the event text can span several lines. Both the `!` form and the plain form work; `!` is the fast path. Relative dates like "sábado" or "next Friday" are resolved using `EVENT_TIMEZONE`. `schedule-event` with no text gets a usage hint. Any other message is ignored.
+The bot replies to each command as a quoted reply. Commands are case-insensitive, and the event text can span several lines. Both the `!` form and the plain form work; `!` is the fast path. Relative dates like "sábado" or "next Friday" are resolved using `EVENT_TIMEZONE`. `schedule-event` with no text, or with less than 10 characters, gets a usage hint. Any other message is ignored.
 
 `GET http://localhost:8000/health` shows whether the bot is up, how many events it holds, and which AI provider and model it's using.
+
+## Intent router (Phase 2)
+
+The router decides which route a normal chat message belongs to: `schedule_event`, `taxi`, `doctors`, `housing`, `sports` or `ignore`. It is **not wired into replies yet**; Phase 5 does that. For now it is exercised by the eval script.
+
+Two implementations sit behind `bot/router/base.py`:
+
+| `ROUTER` | How it decides | Needs |
+| --- | --- | --- |
+| `jev` (default) | Local `jevos-v5` server; one multiple-choice question over the message | `jev serve` on `JEV_URL` |
+| `embedding` | Cosine similarity between the message and example utterances per route | Ollama + `EMBED_MODEL` |
+
+Run the labelled set (80 synthetic messages, including tricky cases):
+
+```bash
+# both routers (Jev must be running; see docs/jev-notes.md)
+uv run python -m scripts.eval_router
+
+# one router
+uv run python -m scripts.eval_router --router jev
+uv run python -m scripts.eval_router --router embedding
+```
+
+The script prints accuracy, per-route precision/recall/F1, a confusion matrix, median/p95 latency, and the action counts: *wrong actions* (the bot would reply with the wrong route) and *missed actions* (it would stay silent on an actionable message). The fixture is `tests/data/router_eval.jsonl`; add cases with the same shape.
+
+`ROUTE_THRESHOLDS` is a JSON object. `schedule_event` defaults to `0.85` and the knowledge routes to `0.6`; `ignore` never acts. The router only returns a score: the eval applies the thresholds to report action counts, and Phase 5 will apply them to replies.
+
+### Measured on the 80-case set
+
+| Router | Accuracy | Median latency | Physical memory | Would act | Wrong actions | Missed actions |
+| --- | --- | --- | --- | --- | --- | --- |
+| `jev` | 85.0% | 0.7–0.9 s | 2.6 GB | 54 | 8 | 10 |
+| `embedding` | 68.8% | ~20 ms | uses Ollama | 10 | 1 | 47 |
+
+Jev is the default and the more accurate router. Its weakness is the event/topic boundary: a dated appointment, viewing or match sometimes loses to the doctors, housing or sports route. The embedding fallback is 40× faster but too weak to act on most messages with `nomic-embed-text`; it stays as a comparison, not a replacement. Install, API shape and the full measurements are in [`docs/jev-notes.md`](docs/jev-notes.md).
+
+The example utterances used by the embedding router are deliberately disjoint from the eval set. Sharing them inflated its score to 85%; the 68.8% above is the honest number.
 
 ## AI providers
 
@@ -298,6 +336,11 @@ Whatever the model returns, the bot validates it again. A date that isn't a real
 | `OLLAMA_THINK` | no | Reasoning pass for thinking models (qwen3, gemma4…): `false` (default), `true`, a level like `high`, or `default` for the model's own setting. Leaving it on makes extraction slow and can run until the timeout. |
 | `OLLAMA_NUM_PREDICT` | no | Max tokens the model may generate, thinking included. Default `512` (the event JSON is ~150). `-1` = no limit. |
 | `OLLAMA_TEMPERATURE` | no | Sampling temperature. Default `0` (deterministic). `default` uses the model's Modelfile value. |
+| `ROUTER` | no | `jev` (default) or `embedding`. Not wired into replies until Phase 5. |
+| `JEV_URL` | no | Local Jev server URL. Default `http://127.0.0.1:8017`. |
+| `JEV_API_KEY` | no | Bearer token, if the Jev server requires one. |
+| `ROUTE_THRESHOLDS` | no | JSON per-route minimum confidence. Defaults: `schedule_event` 0.85, knowledge routes 0.6. |
+| `EMBED_MODEL` | no | Ollama embedding model. Default `nomic-embed-text`. |
 | `EVENT_TIMEZONE` | no | IANA timezone for resolving "tomorrow" or "sábado", e.g. `America/Sao_Paulo`. Empty means this computer's timezone. |
 
 ### OpenWA (`OpenWA/.env`)
@@ -316,6 +359,11 @@ Whatever the model returns, the bot validates it again. A date that isn't a real
 bot/commands.py          regex triggers, event database access, WhatsApp formatting
 bot/pipeline.py          message stages: fast path, pre-filter, router (Phase 5)
 bot/extraction.py        event JSON Schema, prompt, validation of the model's answer
+bot/router/              intent router (Phase 2)
+  base.py                  RouteResult + Router protocol
+  routes.py                routes, thresholds, Jev criteria, example utterances
+  jev_router.py            local jevos-v5 adapter
+  embedding_router.py      Ollama embeddings + example utterances
 bot/ai/                  pluggable AI providers
   base.py                  the interface (extract_json)
   claude_cli.py            Claude via `claude -p` (Claude Code login)
@@ -327,7 +375,10 @@ bot/openwa_client.py     tiny OpenWA REST client (send-text + setup calls)
 bot/config.py            settings from .env
 scripts/setup_openwa.py  create session, QR, list groups, register webhook
 scripts/try_extract.py   test the AI extraction from the terminal
+scripts/eval_router.py   router accuracy / precision / recall / confusion / latency
 tests/                   pytest suite (AI providers are faked, no network needed)
+tests/data/router_eval.jsonl  labelled synthetic messages for the router eval
+docs/jev-notes.md        Jev install, API shape, latency and memory measurements
 ```
 
 Run the tests with `uv run pytest -q`.
