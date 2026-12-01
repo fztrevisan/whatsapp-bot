@@ -1,6 +1,9 @@
 # ai supporting files
 ai/
 
+# creds
+credentials
+
 # real chat messages to avoid versioning
 tests/data/group_messages.jsonl
 
