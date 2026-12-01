@@ -1,3 +1,6 @@
+# ai supporting files
+ai/
+
 # Python-generated files
 __pycache__/
 *.py[oc]
