@@ -2,7 +2,13 @@
 
 from datetime import datetime, timezone
 
-from bot.commands import SAVED_REPLY, USAGE_REPLY, Command, parse_command
+from bot.commands import (
+    MIN_EVENT_TEXT_CHARS,
+    SAVED_REPLY,
+    USAGE_REPLY,
+    Command,
+    parse_command,
+)
 from bot.extraction import normalize
 from bot.pipeline import MIN_TEXT_CHARS, MessageContext, handle_message, is_ignored
 
@@ -82,7 +88,7 @@ def test_handle_message_fast_list(session):
 
 
 def test_handle_message_fast_schedule(session):
-    reply = handle_message("!schedule-event BBQ sat", _ctx(session, _extractor(FULL)))
+    reply = handle_message("!schedule-event BBQ sat 1pm park", _ctx(session, _extractor(FULL)))
     assert reply is not None
     assert reply.startswith(SAVED_REPLY)
     assert "*Team BBQ*" in reply
@@ -92,6 +98,20 @@ def test_handle_message_fast_schedule_without_text_gets_usage(session):
     assert handle_message("!schedule-event", _ctx(session)) == USAGE_REPLY
 
 
+def test_handle_message_short_schedule_text_gets_usage_without_extraction(session):
+    # The default ctx extractor raises, so these prove the model is never called.
+    short = "x" * (MIN_EVENT_TEXT_CHARS - 1)
+    assert handle_message(f"!schedule-event {short}", _ctx(session)) == USAGE_REPLY
+    assert handle_message(f"schedule-event {short}", _ctx(session)) == USAGE_REPLY
+    assert handle_message("!schedule-event    ", _ctx(session)) == USAGE_REPLY
+
+
+def test_handle_message_schedule_text_at_the_limit_is_extracted(session):
+    text = "x" * MIN_EVENT_TEXT_CHARS
+    reply = handle_message(f"!schedule-event {text}", _ctx(session, _extractor(FULL)))
+    assert reply is not None and reply.startswith(SAVED_REPLY)
+
+
 # --- legacy plain commands ------------------------------------------------------------------------
 
 def test_handle_message_plain_commands_still_work(session):
@@ -99,5 +119,5 @@ def test_handle_message_plain_commands_still_work(session):
     assert reply is not None
     assert reply.startswith("*OK, here are your scheduled events:*")
 
-    saved = handle_message("schedule-event BBQ sat", _ctx(session, _extractor(FULL)))
+    saved = handle_message("schedule-event BBQ sat 1pm park", _ctx(session, _extractor(FULL)))
     assert saved is not None and saved.startswith(SAVED_REPLY)
