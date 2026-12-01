@@ -94,6 +94,30 @@ Jev must be running locally for `ROUTER=jev`: `cd ~/.local/share/jev/jev && ./je
 - **No-answer reply:** one fixed friendly fallback telling users to update the KB in Google Drive.
 - **Language:** English only. The group, Docs, prompts and replies are English.
 
+## After every code change (mandatory)
+
+These are not optional. A change is not complete until both are done.
+
+1. **Update `AGENTS.md`.** If the change adds, removes or alters behaviour, structure, config,
+   commands, phases or gotchas, update the relevant section (and the status table when a phase
+   lands). If the change truly needs no doc update, say so explicitly in your summary.
+2. **Review the tests.** Run `uv run pytest -q`, then read the affected tests and decide what to
+   update or add. Cover the new/changed behaviour end to end (the user-visible reply, the stored
+   event, the silent ignore, the fallback), not just the internal helper.
+
+### Test philosophy
+
+Tests exist to catch real breakage, not to hit a coverage number.
+
+- Write tests for **real situations the bot will actually see**: a natural event message, a missing
+  date or location, a taxi question, an unrelated chat message, a duplicate webhook, a failing
+  model, an empty knowledge base.
+- Assert on **observable behaviour**: the reply text, what was saved, whether a reply was sent at
+  all. Avoid tests that only mirror the implementation or assert on private details.
+- Prefer a few meaningful cases over many trivial ones. Do not add tests just to raise coverage.
+- Keep the suite fast and offline: fake every network call. A test that needs Jev, Ollama, OpenWA or
+  Google running is not acceptable in `uv run pytest`.
+
 ## Working agreements
 
 - Small, reviewable steps. One branch and one PR per phase. **Never push to `main`.**
@@ -102,8 +126,8 @@ Jev must be running locally for `ROUTER=jev`: `cd ~/.local/share/jev/jev && ./je
   frozen dataclasses for value objects (the existing style).
 - **Privacy is a hard rule:** never log, print or persist WhatsApp message content. Only extracted
   event fields may be stored. Do not add message text to logs, error messages or analytics.
-- Tests must fake every network call (LLM, Ollama, Jev, OpenWA, Google). Use the fixtures in
-  `tests/conftest.py` (in-memory SQLite). Add tests for every phase; keep existing tests green.
+- Use the fixtures in `tests/conftest.py` (in-memory SQLite). Keep existing tests green and follow
+  the test philosophy above.
 - Add dependencies only when the phase needs them. Keep the dependency tree minimal.
 - Update `README.md` and `.env.example` in the same phase that adds behaviour or config.
 - `.env` is the source of truth and **overrides** variables exported in the shell. Never commit
