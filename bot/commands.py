@@ -38,6 +38,10 @@ USAGE_REPLY = (
 )
 AI_ERROR_REPLY = "Sorry, I couldn't process that event right now. Please try again in a moment."
 
+# A usable event description needs at least a date and a place, so the command has its own,
+# stricter minimum. This is deliberately separate from the chat pre-filter in pipeline.py.
+MIN_EVENT_TEXT_CHARS = 10
+
 # Keyword must start the message; case-insensitive; the text may span several lines.
 # The optional leading "!" is the fast path. Plain commands stay supported until Phase 6.
 _SCHEDULE_RE = re.compile(rf"^\s*!?{re.escape(SCHEDULE_CMD)}(?:\s+(?P<text>.*))?$", re.IGNORECASE | re.DOTALL)
@@ -160,10 +164,12 @@ def execute(cmd: Command, author: str, session: Session, extract: Extractor, now
     if cmd.kind == "list":
         return format_event_list(list_events(session, now.date()))
 
-    if not cmd.text:
+    text = cmd.text.strip()
+    # Too short to describe an event (e.g. "!schedule-event we"): skip the model call entirely.
+    if len(text) < MIN_EVENT_TEXT_CHARS:
         return USAGE_REPLY
     try:
-        details = extract(cmd.text)
+        details = extract(text)
     except LLMError as exc:
         log.error("Event extraction failed: %s", exc)
         return AI_ERROR_REPLY
