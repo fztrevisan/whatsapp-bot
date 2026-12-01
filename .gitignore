@@ -1,6 +1,9 @@
 # ai supporting files
 ai/
 
+# real chat messages to avoid versioning
+tests/data/group_messages.jsonl
+
 # Python-generated files
 __pycache__/
 *.py[oc]
