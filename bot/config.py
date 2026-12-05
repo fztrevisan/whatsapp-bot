@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import os
+import sys
 from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-import sys
-
 from dotenv import dotenv_values, find_dotenv, load_dotenv
+
+from .router.routes import KB_ROUTES
 
 # .env is the source of truth for this project. By default python-dotenv lets variables already
 # exported in the shell win, so a stale `export OPENWA_SESSION_ID=...` from an earlier run silently
@@ -25,7 +27,9 @@ if _SHADOWED:
     )
 load_dotenv(_DOTENV_PATH, override=True)
 
-DEFAULT_DATABASE_URL = "sqlite:///./events.db"
+DEFAULT_DATABASE_URL = "sqlite:///./data/events.db"
+DEFAULT_KB_PERSIST_DIR = "./data/kb"
+DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 
 
 def env_source(name: str) -> str:
@@ -56,6 +60,10 @@ class Settings:
     jev_url: str = "http://127.0.0.1:8017"
     jev_api_key: str = ""
     embed_model: str = "nomic-embed-text"
+    ollama_host: str = DEFAULT_OLLAMA_HOST
+    kb_persist_dir: str = DEFAULT_KB_PERSIST_DIR
+    google_credentials_path: str = ""  # service-account key JSON for the knowledge base Docs
+    google_doc_ids: str = ""  # raw JSON: {"taxi": "<Drive file id>", ...}
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -72,6 +80,10 @@ class Settings:
             jev_url=(os.getenv("JEV_URL", "").strip() or "http://127.0.0.1:8017").rstrip("/"),
             jev_api_key=os.getenv("JEV_API_KEY", "").strip(),
             embed_model=os.getenv("EMBED_MODEL", "").strip() or "nomic-embed-text",
+            ollama_host=(os.getenv("OLLAMA_HOST", "").strip() or DEFAULT_OLLAMA_HOST).rstrip("/"),
+            kb_persist_dir=os.getenv("KB_PERSIST_DIR", "").strip() or DEFAULT_KB_PERSIST_DIR,
+            google_credentials_path=os.getenv("GOOGLE_CREDENTIALS_PATH", "").strip(),
+            google_doc_ids=os.getenv("GOOGLE_DOC_IDS", "").strip(),
         )
 
     def now(self) -> datetime:
@@ -87,3 +99,36 @@ class Settings:
             "WEBHOOK_SECRET": self.webhook_secret,
         }
         return [k for k, v in required.items() if not v]
+
+
+def parse_doc_ids(raw: str | None) -> dict[str, str]:
+    """Parse GOOGLE_DOC_IDS: one Google Doc per knowledge-base route, as a JSON object.
+
+    Only the routes that retrieval filters on are allowed, so a typo such as "tax" fails loudly
+    instead of quietly building a category nothing ever looks at.
+    """
+    if not raw or not raw.strip():
+        raise ValueError(
+            "GOOGLE_DOC_IDS is not set. Add a JSON object mapping each category to its Google Doc id, "
+            'e.g. {"taxi": "<docId>", "doctors": "<docId>", "housing": "<docId>", "sports": "<docId>"}'
+        )
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"GOOGLE_DOC_IDS must be valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise TypeError('GOOGLE_DOC_IDS must be a JSON object such as {"taxi": "<docId>"}')
+    allowed = {route.value for route in KB_ROUTES}
+    doc_ids: dict[str, str] = {}
+    for category, file_id in data.items():
+        if category not in allowed:
+            raise ValueError(
+                f"GOOGLE_DOC_IDS has an unknown category '{category}'. "
+                f"Use one of: {', '.join(sorted(allowed))}"
+            )
+        if not isinstance(file_id, str) or not file_id.strip():
+            raise ValueError(f"GOOGLE_DOC_IDS['{category}'] must be a Google Doc id string")
+        doc_ids[category] = file_id.strip()
+    if not doc_ids:
+        raise ValueError("GOOGLE_DOC_IDS is empty; add at least one category and its Doc id")
+    return doc_ids
