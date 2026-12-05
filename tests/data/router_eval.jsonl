@@ -1,0 +1,80 @@
+{"text": "Team dinner at Maria's on Friday at 7pm", "route": "schedule_event"}
+{"text": "Anyone free for a beach picnic on Sunday?", "route": "schedule_event"}
+{"text": "Board games at my place next Wednesday, 8pm", "route": "schedule_event"}
+{"text": "Apartment viewing Saturday 10am at 12 Ocean Ave", "route": "schedule_event", "note": "event that mentions housing"}
+{"text": "Football match Saturday 4pm at the park", "route": "schedule_event", "note": "event that mentions sports"}
+{"text": "Dentist appointment Friday 3pm at Smile Clinic", "route": "schedule_event", "note": "the spec's tricky pair with 'anyone know a good dentist?'"}
+{"text": "Let's meet at the station at 7am for the hike", "route": "schedule_event"}
+{"text": "Birthday party on the 24th at 9pm, Ana's place", "route": "schedule_event"}
+{"text": "Yoga session tomorrow at 6pm in the studio", "route": "schedule_event", "note": "event that mentions a sport"}
+{"text": "Brunch this Sunday at 11 at the corner cafe", "route": "schedule_event"}
+{"text": "We're doing a group lunch on Thursday at noon", "route": "schedule_event"}
+{"text": "Movie night at 8pm on Saturday, my apartment", "route": "schedule_event"}
+{"text": "Booking a dentist appointment for Friday at 3pm", "route": "schedule_event", "ambiguous": true, "note": "specific appointment, not a request for a recommendation"}
+{"text": "Which taxi company do you recommend?", "route": "taxi"}
+{"text": "How much is a cab to the airport?", "route": "taxi"}
+{"text": "Is there a taxi stand near the station?", "route": "taxi"}
+{"text": "Do taxis accept credit cards here?", "route": "taxi"}
+{"text": "Best ride-hailing app in this city?", "route": "taxi"}
+{"text": "Can someone share a reliable taxi driver's number?", "route": "taxi"}
+{"text": "My cab is late, any other options?", "route": "taxi"}
+{"text": "Is Uber available here?", "route": "taxi"}
+{"text": "How do I get a taxi at 5am?", "route": "taxi"}
+{"text": "Any cheap airport transfer recommendations?", "route": "taxi"}
+{"text": "Taxi to the airport tomorrow at 6am", "route": "taxi", "ambiguous": true, "note": "service request with a time, not an event"}
+{"text": "Anyone know a good dentist?", "route": "doctors", "note": "the spec's tricky pair with 'dentist appointment Friday'"}
+{"text": "Can someone recommend an English-speaking doctor?", "route": "doctors"}
+{"text": "Where is the nearest walk-in clinic?", "route": "doctors"}
+{"text": "Is there a good pediatrician around here?", "route": "doctors"}
+{"text": "My back hurts, any physiotherapist recommendations?", "route": "doctors"}
+{"text": "Which hospital has a good emergency room?", "route": "doctors"}
+{"text": "Does anyone know a dermatologist?", "route": "doctors"}
+{"text": "Where can I get a blood test done?", "route": "doctors"}
+{"text": "Looking for a gynecologist who speaks English", "route": "doctors"}
+{"text": "Any dentist open on Sunday?", "route": "doctors"}
+{"text": "I need to book a dentist appointment", "route": "doctors", "ambiguous": true, "note": "booking request without a specific date or place"}
+{"text": "Looking for a two-bedroom apartment near the beach", "route": "housing"}
+{"text": "How much is rent for a one-bedroom here?", "route": "housing"}
+{"text": "Any advice for dealing with a difficult landlord?", "route": "housing"}
+{"text": "Does anyone know a good real estate agent?", "route": "housing"}
+{"text": "What documents do I need to sign a lease?", "route": "housing"}
+{"text": "Is it easy to find a shared flat downtown?", "route": "housing"}
+{"text": "Anyone renting a furnished room for three months?", "route": "housing"}
+{"text": "How do I set up utilities in a new apartment?", "route": "housing"}
+{"text": "Is this neighbourhood safe for families?", "route": "housing"}
+{"text": "Can I pay rent in cash?", "route": "housing"}
+{"text": "Anyone up for football this weekend?", "route": "sports", "ambiguous": true, "note": "could become an event, but no specific time or place"}
+{"text": "Where can I play tennis around here?", "route": "sports"}
+{"text": "Is there a good gym nearby?", "route": "sports"}
+{"text": "Does anyone run in the park on weekends?", "route": "sports"}
+{"text": "Which team is playing tonight?", "route": "sports"}
+{"text": "Looking for a yoga class", "route": "sports", "ambiguous": true, "note": "class recommendation, not a scheduled session"}
+{"text": "Anyone want to join a volleyball game?", "route": "sports", "ambiguous": true, "note": "could become an event, but no specific time or place"}
+{"text": "What's the best place to swim laps?", "route": "sports"}
+{"text": "Is there a climbing gym in town?", "route": "sports"}
+{"text": "How do I join the local running club?", "route": "sports"}
+{"text": "The game last night was crazy", "route": "sports", "note": "sports chat, not a request"}
+{"text": "Good morning everyone", "route": "ignore"}
+{"text": "Thanks, appreciate it!", "route": "ignore"}
+{"text": "Haha that's hilarious", "route": "ignore"}
+{"text": "Who's bringing snacks?", "route": "ignore"}
+{"text": "I'll be there in ten minutes", "route": "ignore"}
+{"text": "Can someone send the link again?", "route": "ignore"}
+{"text": "What time is it there?", "route": "ignore"}
+{"text": "This group is so quiet today", "route": "ignore"}
+{"text": "Happy birthday!", "route": "ignore"}
+{"text": "See you later", "route": "ignore"}
+{"text": "Did anyone watch that movie last night?", "route": "ignore", "note": "media chat, not sports"}
+{"text": "The weather is awful today", "route": "ignore"}
+{"text": "I'm so tired", "route": "ignore"}
+{"text": "Nice photo!", "route": "ignore"}
+{"text": "Who is the admin here?", "route": "ignore"}
+{"text": "My phone battery is dying", "route": "ignore"}
+{"text": "Okay", "route": "ignore", "note": "short but above the 4-character pre-filter"}
+{"text": "Same", "route": "ignore"}
+{"text": "I hate taxi drivers", "route": "ignore", "ambiguous": true, "note": "statement about taxis, not a question or recommendation"}
+{"text": "The rent is too high", "route": "ignore", "ambiguous": true, "note": "complaint, not a request for housing help"}
+{"text": "My doctor said I should rest", "route": "ignore", "ambiguous": true, "note": "personal statement, not a request for a doctor"}
+{"text": "The housing market is crazy", "route": "ignore", "ambiguous": true, "note": "general chat, not a request for housing help"}
+{"text": "What time is the thing tomorrow?", "route": "ignore", "ambiguous": true, "note": "question about an existing event, not a new event"}
+{"text": "My package still hasn't arrived", "route": "ignore", "note": "delivery chat, not housing"}

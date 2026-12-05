@@ -3,6 +3,7 @@
 import json
 import os
 import stat
+import sys
 from types import SimpleNamespace
 
 import httpx
@@ -19,7 +20,9 @@ ANSWER = {"name": "BBQ", "date": "2026-10-10", "time": "13:00", "location": "Par
 
 # --- factory ----------------------------------------------------------------------------------------
 
-def test_factory_explicit_and_auto(tmp_path):
+def test_factory_explicit_and_auto(tmp_path, monkeypatch):
+    # `anthropic` is an optional dependency; fake it so the factory test doesn't require it installed.
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=lambda **kwargs: object()))
     assert get_backend("ollama", env={}).name == "ollama"
     assert get_backend("ollama", "qwen3:8b", env={}).model == "qwen3:8b"
     assert get_backend(env={"LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "x"}).name == "anthropic"

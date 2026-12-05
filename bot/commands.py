@@ -1,7 +1,7 @@
 """Keyword triggers, database access for events, and reply formatting.
 
-The regex only decides *whether* a message is a command. For `schedule-event`, the AI extractor
-(bot/extraction.py) turns the free text into structured details.
+The regex only decides *whether* a message is a command. A leading "!" marks the fast path.
+For `schedule-event`, the AI extractor (bot/extraction.py) turns the free text into structured details.
 
 WhatsApp formatting used in replies:  *bold*  _italic_  `inline code`  "1. " numbered list
 """
@@ -38,28 +38,35 @@ USAGE_REPLY = (
 )
 AI_ERROR_REPLY = "Sorry, I couldn't process that event right now. Please try again in a moment."
 
+# A usable event description needs at least a date and a place, so the command has its own,
+# stricter minimum. This is deliberately separate from the chat pre-filter in pipeline.py.
+MIN_EVENT_TEXT_CHARS = 10
+
 # Keyword must start the message; case-insensitive; the text may span several lines.
-_SCHEDULE_RE = re.compile(rf"^\s*{re.escape(SCHEDULE_CMD)}(?:\s+(?P<text>.*))?$", re.IGNORECASE | re.DOTALL)
-_LIST_RE = re.compile(rf"^\s*{re.escape(LIST_CMD)}\s*$", re.IGNORECASE)
+# The optional leading "!" is the fast path. Plain commands stay supported until Phase 6.
+_SCHEDULE_RE = re.compile(rf"^\s*!?{re.escape(SCHEDULE_CMD)}(?:\s+(?P<text>.*))?$", re.IGNORECASE | re.DOTALL)
+_LIST_RE = re.compile(rf"^\s*!?{re.escape(LIST_CMD)}\s*$", re.IGNORECASE)
 
 
 # --- commands -------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class Command:
-    kind: str       # "schedule" | "list"
-    text: str = ""  # free text after schedule-event
+    kind: str            # "schedule" | "list"
+    text: str = ""       # free text after schedule-event
+    fast: bool = False   # True for the "!" form
 
 
 def parse_command(body: str | None) -> Command | None:
     """Cheap regex check, run inline in the webhook. Returns None for normal chat messages."""
-    if not body:
+    if not body or not isinstance(body, str):
         return None
+    fast = body.lstrip().startswith("!")
     if _LIST_RE.match(body):
-        return Command("list")
+        return Command("list", fast=fast)
     m = _SCHEDULE_RE.match(body)
     if m:
-        return Command("schedule", (m.group("text") or "").strip())
+        return Command("schedule", (m.group("text") or "").strip(), fast=fast)
     return None
 
 
@@ -157,10 +164,12 @@ def execute(cmd: Command, author: str, session: Session, extract: Extractor, now
     if cmd.kind == "list":
         return format_event_list(list_events(session, now.date()))
 
-    if not cmd.text:
+    text = cmd.text.strip()
+    # Too short to describe an event (e.g. "!schedule-event we"): skip the model call entirely.
+    if len(text) < MIN_EVENT_TEXT_CHARS:
         return USAGE_REPLY
     try:
-        details = extract(cmd.text)
+        details = extract(text)
     except LLMError as exc:
         log.error("Event extraction failed: %s", exc)
         return AI_ERROR_REPLY
