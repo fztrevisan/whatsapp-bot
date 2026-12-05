@@ -24,6 +24,7 @@ A small Python bot that watches **one WhatsApp group** and answers two commands:
 - [6. Run the bot and connect the webhook](#6-run-the-bot-and-connect-the-webhook)
 - [7. Try it](#7-try-it)
 - [Intent router (Phase 2)](#intent-router-phase-2)
+- [Knowledge base (Phase 3)](#knowledge-base-phase-3)
 - [AI providers](#ai-providers)
 - [Configuration reference](#configuration-reference)
   - [Bot (`.env`)](#bot-env)
@@ -261,6 +262,70 @@ Jev is the default and the more accurate router. Its weakness is the event/topic
 
 The example utterances used by the embedding router are deliberately disjoint from the eval set. Sharing them inflated its score to 85%; the 68.8% above is the honest number.
 
+## Knowledge base (Phase 3)
+
+The knowledge intents (`taxi`, `doctors`, `housing`, `sports`) will be answered from four Google Docs. Phase 3 builds the local knowledge base; retrieval and the group replies arrive in Phases 4–5, so for now the knowledge base is exercised from the terminal.
+
+```
+Google Doc ──Drive export (plain text)──► LlamaIndex IngestionPipeline
+                                              │  SentenceSplitter
+                                              │  Ollama • nomic-embed-text  ("search_document: " prefix)
+                                              ▼
+                            Chroma (data/kb/chroma) + docstore (data/kb/docstore.json)
+```
+
+### One-time Google Cloud setup
+
+Do this once per machine.
+
+1. Open [console.cloud.google.com](https://console.cloud.google.com) and create (or pick) a project.
+2. **APIs & Services → Library:** enable the **Google Drive API**. The Docs API is not needed: the bot exports Docs through Drive.
+3. **IAM & Admin → Service accounts → Create service account.** No project role is required.
+4. Open the service account → **Keys → Add key → Create new key → JSON**. Save the file as `credentials/sa-whatsapp-bot-kb.json`. The `credentials/` folder is gitignored; never commit the key.
+5. Copy the service account's email (`…@….iam.gserviceaccount.com`). In **each of the four Docs**, click **Share**, paste that email, choose **Viewer**, and send.
+6. Copy each Doc's id from its URL: `https://docs.google.com/document/d/<doc-id>/edit`.
+
+Then in `.env`:
+
+```bash
+GOOGLE_CREDENTIALS_PATH=credentials/sa-whatsapp-bot-kb.json
+GOOGLE_DOC_IDS='{"taxi":"<taxi-doc-id>","doctors":"<doctors-doc-id>","housing":"<housing-doc-id>","sports":"<sports-doc-id>"}'
+KB_PERSIST_DIR=./data/kb
+```
+
+The category names must be `taxi`, `doctors`, `housing` or `sports`; a typo fails with a clear error. The Docs must be Google Docs, not uploaded `.docx`/`.pdf` files.
+
+Start Ollama with the embedding model, then build the knowledge base:
+
+```bash
+ollama pull nomic-embed-text
+uv run refresh-kb
+```
+
+It prints one line per Doc:
+
+```
+GOOGLE_DOC_IDS from: .env  |  GOOGLE_CREDENTIALS_PATH from: .env  |  KB_PERSIST_DIR: ./data/kb
+taxi       updated    2 chunks
+doctors    updated    1 chunk
+housing    updated    4 chunks
+sports     updated    2 chunks
+Done in 8.7s: 4 updated (9 chunks), 0 unchanged, 0 failed.
+```
+
+Run it again without editing anything, and every Doc is `unchanged` (no download, no embeddings).
+
+How a refresh behaves:
+
+- **Only changed Docs are re-embedded.** Drive's `modifiedTime` is checked for each Doc, so an unchanged Doc is neither downloaded nor embedded. `uv run refresh-kb --force` re-embeds everything.
+- **No stale chunks.** When a Doc changes, its old chunks are deleted before the new ones are added, so an edited paragraph can't be answered from twice. Removing a category from `GOOGLE_DOC_IDS` deletes that Doc from the knowledge base on the next refresh.
+- **A broken Doc doesn't break the others.** If Drive or an export fails, that Doc is reported as `failed` (and the command exits `1`), the other Docs still update, and the failed Doc keeps its previous content so questions about it keep working.
+- **Plain text only.** Drive exports the Doc as text; images, tables and comments are not included. Write the answers as prose.
+
+Everything lives in `data/kb/` (gitignored): `chroma/` is the vector store and `docstore.json` holds the per-Doc content hashes. Delete the folder to rebuild from scratch on the next refresh.
+
+Only one refresh runs at a time (the CLI, and later the scheduler and `/admin/refresh`, share one lock). Daily automatic refreshes and the admin endpoint come in Phase 6; retrieval and answering come in Phases 4–5.
+
 ## AI providers
 
 The bot talks to the model through one small interface (`bot/ai/base.py`): *system prompt + text + JSON Schema in, JSON out*. Each provider is a ~50-line class, and `LLM_PROVIDER` picks one at startup.
@@ -340,7 +405,10 @@ Whatever the model returns, the bot validates it again. A date that isn't a real
 | `JEV_URL` | no | Local Jev server URL. Default `http://127.0.0.1:8017`. |
 | `JEV_API_KEY` | no | Bearer token, if the Jev server requires one. |
 | `ROUTE_THRESHOLDS` | no | JSON per-route minimum confidence. Defaults: `schedule_event` 0.85, knowledge routes 0.6. |
-| `EMBED_MODEL` | no | Ollama embedding model. Default `nomic-embed-text`. |
+| `EMBED_MODEL` | no | Ollama embedding model, used by the plan B router and the knowledge base. Default `nomic-embed-text`. |
+| `GOOGLE_CREDENTIALS_PATH` | for the knowledge base | Service-account key JSON for the four Docs. See [Knowledge base](#knowledge-base-phase-3). |
+| `GOOGLE_DOC_IDS` | for the knowledge base | JSON object mapping `taxi`, `doctors`, `housing` and `sports` to Google Doc ids. |
+| `KB_PERSIST_DIR` | no | Chroma + docstore folder. Default `./data/kb` (gitignored). |
 | `EVENT_TIMEZONE` | no | IANA timezone for resolving "tomorrow" or "sábado", e.g. `America/Sao_Paulo`. Empty means this computer's timezone. |
 
 ### OpenWA (`OpenWA/.env`)
@@ -364,6 +432,11 @@ bot/router/              intent router (Phase 2)
   routes.py                routes, thresholds, Jev criteria, example utterances
   jev_router.py            local jevos-v5 adapter
   embedding_router.py      Ollama embeddings + example utterances
+bot/rag/                 knowledge base (Phase 3)
+  drive.py                 Google service-account auth, Doc modifiedTime + plain-text export
+  store.py                 Chroma collection + persisted docstore under KB_PERSIST_DIR
+  embedding.py             Ollama embeddings and the search_document / search_query prefixes
+  ingest.py                refresh_knowledge_base(): lock, per-Doc diff, IngestionPipeline
 bot/ai/                  pluggable AI providers
   base.py                  the interface (extract_json)
   claude_cli.py            Claude via `claude -p` (Claude Code login)
@@ -376,6 +449,7 @@ bot/config.py            settings from .env
 scripts/setup_openwa.py  create session, QR, list groups, register webhook
 scripts/try_extract.py   test the AI extraction from the terminal
 scripts/eval_router.py   router accuracy / precision / recall / confusion / latency
+scripts/refresh_kb.py    refresh the knowledge base from Google Docs (uv run refresh-kb)
 tests/                   pytest suite (AI providers are faked, no network needed)
 tests/data/router_eval.jsonl  labelled synthetic messages for the router eval
 docs/jev-notes.md        Jev install, API shape, latency and memory measurements
@@ -405,6 +479,9 @@ Run the tests with `uv run pytest -q`.
 - A timeout with the Claude CLI: raise `LLM_TIMEOUT_SECONDS`.
 
   Reproduce it with `uv run try-extract "..."`.
+- **`refresh-kb` fails with `Drive returned HTTP 404` or `403`.** The service account isn't a viewer on that Doc, or the Drive API isn't enabled. Share each Doc with the service account's email as **Viewer** (step 5 in [Knowledge base](#knowledge-base-phase-3)) and check the Doc id.
+- **`refresh-kb` fails with `model 'nomic-embed-text' not found`.** Run `ollama pull nomic-embed-text`; Ollama must also be running.
+- **`refresh-kb` says `GOOGLE_DOC_IDS ... unknown category`.** The keys must be `taxi`, `doctors`, `housing` or `sports`.
 - **A setting isn't what you expect.** `.env` always wins over variables exported in your shell. When it replaces one, the bot prints `[config] .env overrides these variables exported in your shell: …`; run the `unset …` it suggests. A variable that isn't in `.env` at all is still read from the shell. `try_extract` and the bot's startup log show where the AI settings came from: `.env`, `shell`, `unset` or a command-line flag.
 - **Wrong dates, like "saturday" landing on the wrong week.** Set `EVENT_TIMEZONE`. If a small local model keeps misreading dates, try a bigger one (`qwen2.5:14b`) or Claude.
 - **No QR / session stuck.** Look at `docker logs openwa-api`. Chromium needs memory: raise Docker Desktop's RAM, or set `OPENWA_MEM_LIMIT=3g` in `OpenWA/.env`.
