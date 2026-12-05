@@ -22,15 +22,17 @@ vendored in `OpenWA/` at a pinned commit; do not modify it.
 | --- | --- | --- |
 | 1 | Command layer refactor (`!` fast path, `handle_message`, pre-filter) | **done** |
 | 2 | Router interface, eval set, Jev + embedding routers, `scripts/eval_router.py` | **done** |
-| 3 | KB ingestion (Google Drive → LlamaIndex → Chroma) | **next** |
-| 4 | Retrieval + answer generation | planned |
+| 3 | KB ingestion (Google Drive → LlamaIndex → Chroma) | **done** |
+| 4 | Retrieval + answer generation | **next** |
 | 5 | Wire the router into the webhook | planned |
 | 6 | Refresh triggers (daily + `POST /admin/refresh`) | planned |
 | 7 | Hardening, memory/latency checks, docs | planned |
 
 Important consequence of the current state: the router is **not wired into replies** yet. `bot/app.py`
 still drops non-command messages before `handle_message` runs; Phase 5 removes that early drop.
-Until then, `handle_message` ignores normal chat. Do not "fix" this outside Phase 5.
+Until then, `handle_message` ignores normal chat. Do not "fix" this outside Phase 5. The knowledge
+base is **CLI-only** until Phase 6: `refresh-kb` rebuilds it, but nothing reads it yet (Phase 4 adds
+retrieval, Phase 5 the replies).
 
 ## Read-on-demand map
 
@@ -47,7 +49,11 @@ Until then, `handle_message` ignores normal chat. Do not "fix" this outside Phas
 | `bot/router/base.py` | `Router` protocol, `RouteResult`, `RouterError` | Changing routing |
 | `bot/router/routes.py` | Routes, thresholds, Jev criteria, embedding examples | Tuning routing or adding a route |
 | `bot/router/jev_router.py`, `embedding_router.py` | The two router implementations | Debugging routing |
-| `bot/config.py` | All settings and their defaults; `.env` loading rules | Adding/reading a config value |
+| `bot/rag/drive.py` | Google service-account auth, Doc `modifiedTime` + plain-text export | Debugging Drive/credentials |
+| `bot/rag/ingest.py` | `refresh_knowledge_base()`: lock, per-Doc diff, `IngestionPipeline`, `RefreshSummary` | Changing ingestion or refresh behaviour |
+| `bot/rag/store.py`, `bot/rag/embedding.py` | Chroma + docstore paths; Ollama embeddings and prefixes | Touching KB storage or embeddings |
+| `scripts/refresh_kb.py` | CLI wrapper (`uv run refresh-kb [--force]`) | Refreshing the KB by hand |
+| `bot/config.py` | All settings and their defaults; `.env` loading rules; `parse_doc_ids` | Adding/reading a config value |
 | `bot/models.py`, `bot/db.py`, `migrations/`, `docs/DATABASE.md` | SQLAlchemy models, sessions, Alembic workflow | Changing the schema |
 | `bot/openwa_client.py` | Minimal OpenWA REST client | Calling a new OpenWA endpoint |
 | `scripts/setup_openwa.py` | Create session, QR, list groups, register webhook | Setting up OpenWA |
@@ -55,7 +61,8 @@ Until then, `handle_message` ignores normal chat. Do not "fix" this outside Phas
 | `scripts/eval_router.py` | Router accuracy, P/R/F1, confusion, latency | Evaluating routers |
 | `tests/` | Pytest suite; all network calls are faked | Any code change |
 | `tests/data/router_eval.jsonl` | Labelled router eval set (80 cases) | Tuning the router |
-| `tests/data/group_messages.md` | Real group messages tagged by route; source for eval cases | Adding realistic eval cases |
+| `tests/data/group_messages.jsonl` | Real group messages tagged by route; source for eval cases (gitignored) | Adding realistic eval cases |
+| `tests/test_rag_ingest.py`, `test_rag_drive.py` | KB refresh, Drive and doc-id parsing, faked and offline | Changing the knowledge base |
 | `docs/jev-notes.md` | Jev install, API shape, latency/memory measurements | Working on Jev |
 | `.env.example` | Every supported environment variable | Adding config |
 
@@ -69,12 +76,14 @@ uv run uvicorn bot.app:get_app --factory --host 0.0.0.0 --port 8000
 uv run try-extract "Team BBQ Saturday 1pm at the park"
 uv run python -m scripts.eval_router            # both routers
 uv run python -m scripts.eval_router --router jev
+uv run refresh-kb                    # knowledge base: only Docs whose modifiedTime changed
+uv run refresh-kb --force            # re-export and re-embed every Doc
 uv run setup-openwa status          # also: create-session, qr, groups, webhook
 ```
 
 Jev must be running locally for `ROUTER=jev`: `cd ~/.local/share/jev/jev && ./jev serve`
-(see `docs/jev-notes.md`). Ollama must be running for the embedding router and for
-`LLM_PROVIDER=ollama`.
+(see `docs/jev-notes.md`). Ollama must be running for the embedding router, the knowledge base and
+`LLM_PROVIDER=ollama`; the KB needs `ollama pull nomic-embed-text`.
 
 ## Fixed decisions (from the plan — do not re-debate)
 
@@ -147,5 +156,13 @@ Tests exist to catch real breakage, not to hit a coverage number.
 - Relative dates are resolved with `EVENT_TIMEZONE` via `Settings.now()`. Always use that instead of
   the machine clock when deciding "today".
 - `list-events` only shows events with `date >= today`; past rows stay in the DB.
+- The KB is per-Doc, not per-chunk: Drive's `modifiedTime` decides whether a Doc is re-exported.
+  `GOOGLE_DOC_IDS` keys must be `taxi`, `doctors`, `housing` or `sports`, and must point at Google
+  Docs (Drive export), not uploaded files. A failed Doc keeps its old chunks.
+- `uv run refresh-kb --force` first deletes each Doc from the docstore and Chroma, because the
+  pipeline would otherwise skip a Doc whose content hash is unchanged. Keep that in mind when
+  touching `_forget_docs`.
+- Chroma + docstore live in `KB_PERSIST_DIR` (default `data/kb`, gitignored). Deleting the folder
+  forces a full rebuild on the next refresh.
 - If Jev cannot run locally, or Google credentials are unavailable, or the code contradicts the
   plan, **stop and ask** rather than silently choosing another approach.
