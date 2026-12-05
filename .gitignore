@@ -2,7 +2,7 @@
 ai/
 
 # creds
-credentials
+credentials/
 
 # real chat messages to avoid versioning
 tests/data/group_messages.jsonl
@@ -26,6 +26,9 @@ venv.bak/
 
 # Local databases
 *.db
+
+# Knowledge base: Chroma vectors + docstore, rebuilt from Google Docs
+data/
 
 # OpenWA Framework
 OpenWA/
