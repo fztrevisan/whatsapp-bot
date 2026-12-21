@@ -267,7 +267,7 @@ The example utterances used by the embedding router are deliberately disjoint fr
 The knowledge intents (`taxi`, `doctors`, `housing`, `sports`) will be answered from four Google Docs. Phase 3 builds the local knowledge base; retrieval and the group replies arrive in Phases 4–5, so for now the knowledge base is exercised from the terminal.
 
 ```
-Google Doc ──Drive export (plain text)──► LlamaIndex IngestionPipeline
+Google Doc ──Drive export (Markdown)──► LlamaIndex IngestionPipeline
                                               │  SentenceSplitter
                                               │  Ollama • nomic-embed-text  ("search_document: " prefix)
                                               ▼
@@ -320,7 +320,7 @@ How a refresh behaves:
 - **Only changed Docs are re-embedded.** Drive's `modifiedTime` is checked for each Doc, so an unchanged Doc is neither downloaded nor embedded. `uv run refresh-kb --force` re-embeds everything.
 - **No stale chunks.** When a Doc changes, its old chunks are deleted before the new ones are added, so an edited paragraph can't be answered from twice. Removing a category from `GOOGLE_DOC_IDS` deletes that Doc from the knowledge base on the next refresh.
 - **A broken Doc doesn't break the others.** If Drive or an export fails, that Doc is reported as `failed` (and the command exits `1`), the other Docs still update, and the failed Doc keeps its previous content so questions about it keep working.
-- **Plain text only.** Drive exports the Doc as text; images, tables and comments are not included. Write the answers as prose.
+- **Markdown export.** Drive exports the Doc as Markdown, so headings, lists and tables (as pipe tables) are kept. Image embeds and their URLs are stripped (including Google's base64 `data:` images); normal links and bare URLs in the text are kept for chunks and answers. Comments are not included. Tabs are flattened in order without their titles, so write tab titles into the content if they matter.
 
 Everything lives in `data/kb/` (gitignored): `chroma/` is the vector store and `docstore.json` holds the per-Doc content hashes. Delete the folder to rebuild from scratch on the next refresh.
 
