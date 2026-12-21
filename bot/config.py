@@ -117,7 +117,10 @@ def parse_doc_ids(raw: str | None) -> dict[str, str]:
     except json.JSONDecodeError as exc:
         raise ValueError(f"GOOGLE_DOC_IDS must be valid JSON: {exc}") from exc
     if not isinstance(data, dict):
-        raise TypeError('GOOGLE_DOC_IDS must be a JSON object such as {"taxi": "<docId>"}')
+        # Keep one config-error type for callers (the CLI and ingestion catch ValueError).
+        raise ValueError(  # noqa: TRY004
+            'GOOGLE_DOC_IDS must be a JSON object such as {"taxi": "<docId>"}'
+        )
     allowed = {route.value for route in KB_ROUTES}
     doc_ids: dict[str, str] = {}
     for category, file_id in data.items():
