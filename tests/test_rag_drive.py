@@ -71,14 +71,47 @@ def test_metadata_returns_title_and_modified_time():
     assert "modifiedTime" in service.files_api.get_kwargs["fields"]
 
 
-def test_export_returns_plain_text():
-    service = FakeService(text=b"Taxi: call 555-0100.\nDoctors: clinic A.\n")
+def test_export_returns_markdown_and_strips_only_images():
+    markdown = (
+        "# Doctor referrals\n\n"
+        "Trusted doctors: see the [clinic website](https://clinic.example/doctors) "
+        "or https://agency.example/rooms.\n\n"
+        "| Name | Phone |\n| --- | --- |\n| Ana | 555-0100 |\n\n"
+        "![clinic photo][image1]\n"
+        "![clinic photo][linked image]\n"
+        "![logo](https://cdn.example/logo.png)\n\n"
+        "[image1]: <data:image/png;base64,AAAA>\n"
+        "[linked image]: <https://cdn.example/photo.png>\n"
+        "[agency]: https://agency.example/rooms\n"
+    )
+    service = FakeService(text=markdown.encode("utf-8"))
     drive = GoogleDrive("unused.json", service=service)
 
     text = drive.export_text(FILE_ID)
 
-    assert text.splitlines() == ["Taxi: call 555-0100.", "Doctors: clinic A."]
-    assert service.files_api.export_kwargs == {"fileId": FILE_ID, "mimeType": "text/plain"}
+    assert "# Doctor referrals" in text
+    assert "| Ana | 555-0100 |" in text
+    # links in the text are kept for chunks, the LLM and the group reply
+    assert "[clinic website](https://clinic.example/doctors)" in text
+    assert "https://agency.example/rooms" in text
+    assert "[agency]: https://agency.example/rooms" in text
+    # images and their definitions are gone, including base64 data URIs
+    assert "![clinic photo][image1]" not in text
+    assert "![clinic photo][linked image]" not in text
+    assert "![logo](https://cdn.example/logo.png)" not in text
+    assert "data:image" not in text
+    assert "[image1]:" not in text
+    assert "[linked image]:" not in text
+    assert "cdn.example/photo.png" not in text
+    assert service.files_api.export_kwargs == {"fileId": FILE_ID, "mimeType": "text/markdown"}
+
+
+def test_doc_with_only_images_is_treated_as_empty():
+    markdown = b"![photo][image1]\n\n[image1]: <data:image/png;base64,AAAA>\n"
+    drive = GoogleDrive("unused.json", service=FakeService(text=markdown))
+
+    with pytest.raises(DriveError, match="empty"):
+        drive.export_text(FILE_ID)
 
 
 def test_empty_doc_is_an_error_so_the_old_chunks_are_kept():
