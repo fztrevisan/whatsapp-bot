@@ -32,7 +32,8 @@ Important consequence of the current state: the router is **not wired into repli
 still drops non-command messages before `handle_message` runs; Phase 5 removes that early drop.
 Until then, `handle_message` ignores normal chat. Do not "fix" this outside Phase 5. The knowledge
 base is **CLI-only** until Phase 6: `refresh-kb` rebuilds it, but nothing reads it yet (Phase 4 adds
-retrieval, Phase 5 the replies).
+retrieval, Phase 5 the replies). The KB export is Markdown and keeps prose links/bare URLs for
+Phase 4 to pass to the LLM; it only strips image embeds (see the Phase 4 links note below).
 
 ## Read-on-demand map
 
@@ -49,7 +50,7 @@ retrieval, Phase 5 the replies).
 | `bot/router/base.py` | `Router` protocol, `RouteResult`, `RouterError` | Changing routing |
 | `bot/router/routes.py` | Routes, thresholds, Jev criteria, embedding examples | Tuning routing or adding a route |
 | `bot/router/jev_router.py`, `embedding_router.py` | The two router implementations | Debugging routing |
-| `bot/rag/drive.py` | Google service-account auth, Doc `modifiedTime` + plain-text export | Debugging Drive/credentials |
+| `bot/rag/drive.py` | Google service-account auth, Doc `modifiedTime` + Markdown export (strips image embeds, keeps text links/bare URLs) | Debugging Drive/credentials |
 | `bot/rag/ingest.py` | `refresh_knowledge_base()`: lock, per-Doc diff, `IngestionPipeline`, `RefreshSummary` | Changing ingestion or refresh behaviour |
 | `bot/rag/store.py`, `bot/rag/embedding.py` | Chroma + docstore paths; Ollama embeddings and prefixes | Touching KB storage or embeddings |
 | `scripts/refresh_kb.py` | CLI wrapper (`uv run refresh-kb [--force]`) | Refreshing the KB by hand |
@@ -100,6 +101,9 @@ Jev must be running locally for `ROUTER=jev`: `cd ~/.local/share/jev/jev && ./je
 - **Refresh:** per-Doc `modifiedTime`/hash diffing (no chunk-level diffing). Triggers: daily at
   `KB_REFRESH_TIME` and manual `POST /admin/refresh`, sharing one function and one lock.
 - **Commands:** `!`-prefixed commands bypass the router. Plain forms stay until Phase 6.
+- **KB links (Phase 4):** the Markdown export strips only image embeds/image URLs; prose links and
+  bare URLs stay in the chunks. Retrieval/answer generation must preserve them in the LLM context
+  and instruct the model to include the relevant URL in the group reply when the Doc provides one.
 - **No-answer reply:** one fixed friendly fallback telling users to update the KB in Google Drive.
 - **Language:** English only. The group, Docs, prompts and replies are English.
 
